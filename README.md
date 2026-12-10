@@ -10,7 +10,7 @@ Regression analysis of rated vehicle CO₂ emissions (g/km) using engine size, f
 
 **Methods:** descriptive statistics, IQR outlier screening, simple and multiple linear regression, VIF, interaction terms, grouped cross-validation, sensitivity analysis
 
-📄 [Full report (PDF)](report/Group10_Final_Report.pdf) · 🎞️ [Final presentation](presentation/Group10_Final_Presentation.pptx)
+📄 [Full report (PDF)](report/Group10_Final_Report.pdf) 
 
 ## Business question
 
