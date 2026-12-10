@@ -58,12 +58,6 @@ Data preparation: 1,104 repeated records were removed, leaving 6,281 unique reco
 └── .gitignore                               # keeps the course data out of the repo
 ```
 
-## How to run
-
-1. Obtain the Car CO₂ dataset from your course materials and save it as `Car CO2.csv` in the `analysis/` folder (the file is ignored by Git).
-2. Open `analysis/vehicle_co2_analysis.Rmd` in RStudio and knit it. The report knits to PDF, so a LaTeX distribution is required.
-3. Tables and figures are written to `results/` and `figures/` next to the Rmd file (random seeds are fixed at 2026 and 2027).
-
 ## My contribution
 
 I worked on the full R analysis, built and compared the regression models, and helped decide which results and model to carry into the final report. The report and presentation were completed as a team of four.
