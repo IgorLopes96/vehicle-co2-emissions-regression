@@ -1,0 +1,947 @@
+---
+title: "Analyzing and Predicting Vehicle CO~2~ Emissions Using R"
+subtitle: "OPIM 5603 – Statistics in Business Analytics | Final Project"
+author: |
+  Group 10  
+  Igor Lopes, Marcelus Lyse-Myrtha, Yadiris Vega, Cliff Weed
+date: "December 5, 2026"
+output:
+  pdf_document:
+    latex_engine: xelatex
+    toc: true
+    toc_depth: 2
+    number_sections: true
+    fig_caption: true
+  html_document:
+    toc: true
+    toc_float: true
+    toc_depth: 3
+    number_sections: true
+    theme: flatly
+    highlight: tango
+    code_folding: hide
+  word_document:
+    toc: true
+    toc_depth: 3
+fontsize: 11pt
+geometry: margin=0.85in
+mainfont: "DejaVu Sans"
+monofont: Consolas
+header-includes:
+  - \usepackage[most]{tcolorbox}
+  - \definecolor{reportblue}{HTML}{17365D}
+  - \definecolor{reportlight}{HTML}{F0F5FA}
+  - \usepackage{fvextra}
+  - \DefineVerbatimEnvironment{Highlighting}{Verbatim}{breaklines,breakanywhere,commandchars=\\\{\}}
+  - \fvset{breaklines=true}
+  - \usepackage{titling}
+  - \pretitle{\begin{center}\LARGE\bfseries\color{reportblue}}
+  - \posttitle{\par\end{center}}
+  - \DefineVerbatimEnvironment{verbatim}{Verbatim}{breaklines,breakanywhere,fontsize=\small}
+---
+```{r notebook-options, include=FALSE}
+knitr::opts_chunk$set(echo=TRUE, warning=TRUE, message=FALSE,
+                      fig.align="center", out.width="95%")
+fmt <- function(x, digits=2) formatC(x, format="f", digits=digits, big.mark=",")
+tbl <- function(x, digits=2, caption=NULL) {
+  if ("p_value" %in% names(x)) x$p_value <- ifelse(x$p_value < .001, "<0.001", formatC(x$p_value, format="f", digits=3))
+  knitr::kable(x, digits=digits, row.names=FALSE, caption=caption)}
+```
+
+```{=latex}
+\clearpage
+```
+# Executive Summary
+
+```{=latex}
+\begin{tcolorbox}[
+  enhanced,
+  breakable,
+  colback=reportlight,
+  colframe=reportblue,
+  boxrule=0pt,
+  leftrule=3pt,
+  before upper={\setlength{\parskip}{6pt}\setlength{\parindent}{0pt}},
+  arc=0pt
+]
+```
+
+This project examines how vehicle specifications and fuel consumption relate to rated carbon dioxide (CO~2~) emissions, measured in grams per kilometre (g/km). Simple and multiple linear regression models assess the contribution of engine size, fuel consumption, and fuel type to explaining differences in emissions.
+
+**Problem Statement**: Vehicle CO~2~ emissions vary depending on several factors, including engine size, fuel type, fuel consumption, and vehicle class. Understanding these relationships can support informed decision-making related to fuel efficiency, vehicle design, and environmental sustainability.
+
+**Project Objective**: The objective of this project is to identify the vehicle characteristics most strongly associated with CO~2~ emissions and determine which regression model provides reliable predictions. Our findings can help automotive manufacturers, consumers, fleet managers, and policymakers make more informed decisions regarding vehicle efficiency and emissions reduction.
+
+**Research and Managerial Questions**
+
+Our analysis addresses the following six research and managerial questions:
+
+1. How accurately does engine size alone predict CO~2~ emissions?
+2. How much does including fuel consumption and fuel type improve predictive accuracy?
+3. Does the relationship between fuel consumption and CO~2~ emissions differ across fuel types?
+4. How can vehicle manufacturers use these findings to inform engine design, improve fuel efficiency, and reduce CO~2~ emissions?
+5. How can consumers and fleet managers use vehicle characteristics and emissions ratings to make more informed purchasing decisions?
+6. How can statistical findings support environmental sustainability initiatives, considering the limitations of the data?
+
+**Analytical Approach**
+
+Using R, we conducted data preprocessing, exploratory data analysis, hypothesis testing, simple and multiple linear regression, multicollinearity assessment, and model validation. We also explored interaction terms, cross-validation, regression diagnostics, and sensitivity analysis to evaluate model performance and reliability.
+
+**Key Findings**
+
+The following table summarizes the predictive performance of our simple linear regression model and our selected regression model (M6).
+
+
+| Performance Measure | Baseline (M1) | Selected (M6) |
+|:---|---:|---:|
+| Testing R-squared | 0.7347 | 0.9965 |
+| Testing RMSE (g/km) | 31.26 | 3.61 |
+| Prediction Error Reduction (RMSE) | — | **88.5%** |
+
+Our analysis identified positive relationships between engine size, fuel consumption, and CO~2~ emissions. While engine size alone explained approximately 73% of the variation in emissions in the training dataset, incorporating fuel consumption and fuel type substantially improved predictive performance.
+
+Our selected regression model, M6, achieved a testing R-squared of 0.9965 and reduced testing RMSE by approximately 88.5% compared to the simple linear regression model. M6 was selected based on cross-validation because it provided comparable accuracy to M7 while maintaining a simpler model structure. We also identified multicollinearity among fuel consumption variables and found that the relationship between fuel consumption and emissions differs across fuel types.
+
+**Business and Environmental Implications**
+
+Our findings highlight the importance of fuel efficiency, engine design, and vehicle selection in efforts to reduce CO~2~ emissions. These insights can support automotive design decisions, sustainable purchasing practices, fleet management strategies, and environmental policy initiatives. However, recommendations should consider the limitations of the dataset and the distinction between statistical association and causation.
+
+```{=latex}
+\end{tcolorbox}
+```
+
+# Data Preprocessing
+
+The Car CO~2~ dataset was provided as part of the final project and contains information on vehicle specifications, fuel consumption, and CO~2~ emissions. The available variables are relevant to our research questions and appropriate for simple and multiple linear regression analysis.
+
+Natural Resources Canada resources were used to interpret variable codes and fuel consumption measurements. However, the original data collection methodology and model-year coverage could not be independently confirmed, which represents a limitation of the dataset.
+
+## Data Import and Reproducibility
+
+We begin by importing the Car CO~2~ dataset into R and storing it as raw. This allows us to examine the original observations and variables before performing data cleaning and transformations. The original CSV file remains unchanged throughout the analysis.
+
+```{r}
+data_file <- "Car CO2.csv"
+
+raw <- read.csv(data_file, check.names = FALSE,
+                na.strings = c("", "NA", "N/A"))
+```
+
+```{r setup, include=FALSE}
+options(stringsAsFactors = FALSE, digits = 5)
+set.seed(2026)
+dir.create("results", showWarnings = FALSE)
+dir.create("figures", showWarnings = FALSE)
+write_result <- function(x, name) {
+  write.csv(x, file.path("results", paste0(name, ".csv")), row.names = FALSE)
+}
+metric <- function(actual, predicted) {
+  c(RMSE = sqrt(mean((actual - predicted)^2)),
+    MAE = mean(abs(actual - predicted)),
+    R2 = 1 - sum((actual - predicted)^2) / sum((actual - mean(actual))^2))
+}
+numeric_vif <- function(model) {
+  x <- model.matrix(model)[, -1, drop = FALSE]
+  if (ncol(x) < 2) return(data.frame(Predictor = colnames(x), VIF = 1))
+  values <- sapply(seq_len(ncol(x)), function(j) {
+    fit <- lm.fit(cbind(1, x[, -j, drop = FALSE]), x[, j])
+    rss <- sum(fit$residuals^2)
+    tss <- sum((x[, j] - mean(x[, j]))^2)
+    tss / rss
+  })
+  data.frame(Predictor = colnames(x), VIF = values)
+}
+cluster_table <- function(model, cluster) {
+  x <- model.matrix(model)
+  n <- nrow(x); k <- ncol(x); g <- length(unique(cluster))
+  if (model$rank != k) stop("Cluster covariance requires a full rank model.")
+  bread <- solve(crossprod(x))
+  scores <- rowsum(x * residuals(model), cluster, reorder = FALSE)
+  v <- (g/(g-1)) * ((n-1)/(n-k)) * bread %*% crossprod(scores) %*% bread
+  se <- sqrt(pmax(diag(v), 0))
+  estimate <- coef(model)
+  critical <- qt(0.975, g - 1)
+  data.frame(Term = names(estimate), Estimate = unname(estimate),
+             Cluster_SE = se, Lower_95 = estimate - critical * se,
+             Upper_95 = estimate + critical * se,
+             p_value = 2 * pt(-abs(estimate / se), df = g - 1),
+             row.names = NULL)
+}
+figure <- function(name, draw, width = 10, height = 6) {
+  png(file.path("figures", paste0(name, ".png")), width = width,
+      height = height, units = "in", res = 160, type = "cairo")
+  par(family = "sans", col.axis = "#334155", col.lab = "#172B3A",
+      col.main = "#172B3A", las = 1, bty = "l", mar = c(4.5, 4.8, 3, 1))
+  draw()
+  invisible(dev.off())
+}
+fuel_colors <- c("Regular gasoline" = "#187F89", "Premium gasoline" = "#2F4F7F",
+                 "Diesel" = "#D18C26", "E85" = "#9B5D82", "Natural gas" = "#768490")
+```
+
+## Preliminary Data Exploration
+
+The original dataset contains 7,385 observations and 12 variables, consisting of both numerical and categorical data. This preliminary exploration helps us understand the characteristics of the dataset and identify any necessary data cleaning and transformations before conducting further statistical analysis.
+```{r}
+# Examine the dimensions of the dataset
+dim(raw)
+
+# Preview the first six observations
+head(raw)
+
+# Identify the original variable names
+names(raw)
+
+# Examine the structure and data types
+str(raw)
+
+# Generate preliminary summary statistics
+summary(raw)
+```
+
+## Variables, Missing Data, and Repeated Records
+
+To prepare the dataset for statistical analysis, we standardize variable names, assess missing values, identify duplicate records, validate numerical measurements, and transform categorical variables. These steps help improve data consistency before conducting further statistical analysis.
+
+**Variable Description and Transformation**
+
+CO~2~ emissions, measured in grams per kilometre (g/km), serve as the response variable. Vehicle specifications and fuel consumption measurements serve as potential predictor variables. Engine size is measured in litres, fuel consumption is measured in L/100 km, and the mpg variable uses imperial gallons [1].
+
+Model names serve as identifiers, while cylinder counts remain numeric. Fuel type, vehicle class, and transmission are converted to factors for categorical analysis. R creates indicator variables when fuel type is incorporated into the regression models.
+
+Fuel types are represented by X (regular gasoline), Z (premium gasoline), D (diesel), E (E85), and N (natural gas). Transmission codes represent different transmission types [1]. Hybrid vehicles are not treated as a separate fuel category because propulsion technology and fuel type represent different vehicle characteristics.
+
+
+```{r preparation}
+original_names <- names(raw)
+names(raw) <- c("make", "model", "vehicle_class", "engine_size", "cylinders",
+                "transmission", "fuel_type", "city", "highway", "combined", "mpg", "co2")
+literal_duplicate_count <- sum(duplicated(raw))
+for (nm in names(raw)[vapply(raw, is.character, logical(1))]) raw[[nm]] <- trimws(raw[[nm]])
+missing_table <- data.frame(Variable = names(raw), Missing = colSums(is.na(raw)))
+write_result(missing_table, "missing_values")
+if (anyNA(raw)) stop("Unexpected missing values: review the missing-values table before fitting.")
+numeric_names <- c("engine_size", "cylinders", "city", "highway", "combined", "mpg", "co2")
+invalid_rows <- !apply(raw[numeric_names], 1, function(x) all(is.finite(x) & x > 0)) |
+                raw$cylinders != round(raw$cylinders)
+if (any(invalid_rows)) stop("Unexpected invalid measurements: investigate before fitting.")
+duplicate_count <- sum(duplicated(raw))
+cars <- raw[!duplicated(raw), ]
+row.names(cars) <- NULL
+cars$row_id <- seq_len(nrow(cars))
+fuel_map <- c(X = "Regular gasoline", Z = "Premium gasoline", D = "Diesel",
+              E = "E85", N = "Natural gas")
+stopifnot(all(cars$fuel_type %in% names(fuel_map)))
+cars$fuel_code <- cars$fuel_type
+cars$fuel_type <- factor(unname(fuel_map[cars$fuel_code]),
+                         levels = c("Regular gasoline", "Premium gasoline", "Diesel", "E85", "Natural gas"))
+cars$vehicle_class <- factor(cars$vehicle_class)
+cars$transmission_type <- factor(sub("[0-9]+$", "", cars$transmission))
+cars$transmission <- factor(cars$transmission)
+cars$make <- factor(cars$make)
+cars$model <- factor(cars$model)
+cars$group_id <- paste(cars$make, cars$model, sep = "::")
+write_result(cars, "cleaned_data")
+variable_dictionary <- data.frame(Original = original_names, Analysis_name = names(raw),
+  Type = c("Categorical", "Identifier", "Categorical", "Numeric", "Integer", "Categorical",
+           "Categorical", "Numeric", "Numeric", "Numeric", "Numeric", "Numeric"),
+  Unit = c("", "", "", "L", "count", "code", "code", "L/100 km", "L/100 km",
+           "L/100 km", "imperial mpg", "g/km"))
+write_result(variable_dictionary, "data_dictionary")
+```
+
+
+```{r dictionary}
+tbl(variable_dictionary, caption="Original variables and analysis names")
+```
+
+## Missing Values and Data Validation
+
+The missing-value assessment identified no missing values across all 12 variables. Therefore, no imputation or removal of observations due to missing values was necessary.
+
+We also verified that numerical measurements were finite and positive and that cylinder counts were whole numbers. These checks help ensure data consistency before statistical modeling.
+```{r missing-table}
+tbl(missing_table, caption="Missing values by variable")
+```
+
+### Duplicate Records
+
+The original dataset contains `r literal_duplicate_count` duplicate records. After standardizing text values, we identified `r duplicate_count-literal_duplicate_count` additional duplicate records, resulting in `r duplicate_count` duplicate records in total.
+
+Removing duplicate records resulted in **`r nrow(cars)` unique standardized observations**. This prevents repeated vehicle configurations from receiving additional weight in the primary analysis.
+
+However, because the dataset does not include model year, some duplicate records may represent vehicles with identical specifications from different years. A sensitivity analysis is conducted to evaluate the effect of this decision.
+
+## Outlier Identification and Treatment
+
+The interquartile range (IQR) method is used to identify potential outliers for each numerical variable. The IQR represents the difference between the third quartile (Q3) and the first quartile (Q1). Observations below Q1 − 1.5 × IQR or above Q3 + 1.5 × IQR are flagged as potential outliers.
+
+Identifying an outlier does not necessarily indicate a data error. For example, larger engines, higher cylinder counts, and higher CO~2~ emissions may represent valid vehicle configurations.
+
+Therefore, these observations are retained in the primary analysis. A sensitivity analysis is conducted to evaluate how removing flagged or influential observations from the training dataset affects model performance. The testing dataset remains unchanged to ensure a consistent comparison.
+
+```{r outlier-idetnification }
+# Identify potential outliers for each numerical variable
+outlier_summary <- do.call(rbind, lapply(numeric_names, function(nm) {
+  z <- cars[[nm]]; q <- quantile(z, c(.25, .75)); spread <- diff(q)
+  lo <- unname(q[1] - 1.5 * spread); hi <- unname(q[2] + 1.5 * spread)
+  data.frame(Variable = nm, Lower_fence = lo, Upper_fence = hi,
+             Flagged = sum(z < lo | z > hi), Percent = 100 * mean(z < lo | z > hi))
+}))
+
+# Export the outlier summary results
+write_result(outlier_summary, "outlier_summary")
+```
+
+```{r outlier-table}
+tbl(outlier_summary, caption="Summary of Potential Outliers Using the IQR Method")
+```
+
+The results indicate that the percentage of potential outliers ranges from 1.18% to 2.82% across the numerical variables. Cylinder count has the highest percentage of flagged observations at 2.82%, followed by highway fuel consumption at 2.39%. CO~2~ emissions have the lowest percentage at 1.18%, with 74 observations identified as potential outliers.
+
+Although these observations fall outside the IQR boundaries, they may represent valid differences in vehicle specifications and fuel consumption. Therefore, we retain these observations in the primary analysis and assess their impact through sensitivity analysis.
+
+# Exploratory Data Analysis (EDA)
+
+We conduct exploratory data analysis to better understand our dataset and identify potential relationships between vehicle characteristics, fuel consumption, and CO~2~ emissions before developing our regression models.
+
+## Summary Statistics
+
+We begin by generating descriptive statistics for numerical and categorical variables. These statistics help us understand the distribution, variability, and common characteristics of the vehicles included in our dataset.
+
+```{r descriptive-statistics}
+numeric_summary <- do.call(rbind, lapply(numeric_names, function(nm) {
+  z <- cars[[nm]]
+  data.frame(Variable = nm, N = length(z), Mean = mean(z), SD = sd(z),
+             Minimum = min(z), Q1 = unname(quantile(z, .25)), Median = median(z),
+             Q3 = unname(quantile(z, .75)), Maximum = max(z))
+}))
+categorical_names <- c("make", "model", "vehicle_class", "transmission", "fuel_type")
+categorical_summary <- do.call(rbind, lapply(categorical_names, function(nm) {
+  counts <- sort(table(cars[[nm]]), decreasing = TRUE)
+  data.frame(Variable = nm, Levels = sum(counts > 0), Most_common = names(counts)[1],
+             Count = unname(counts[1]), Percent = 100 * unname(counts[1]) / nrow(cars))
+}))
+category_frequencies <- do.call(rbind, lapply(categorical_names, function(nm) {
+  z <- as.data.frame(table(cars[[nm]])); names(z) <- c("Category", "N")
+  data.frame(Variable = nm, z, Percent = z$N / nrow(cars) * 100)
+}))
+summarize_groups <- function(nm) {
+  z <- split(cars$co2, cars[[nm]], drop = TRUE)
+  do.call(rbind, lapply(names(z), function(g) data.frame(Group = g, N = length(z[[g]]),
+    Mean_CO2 = mean(z[[g]]), Median_CO2 = median(z[[g]]), SD_CO2 = sd(z[[g]]))))
+}
+fuel_summary <- summarize_groups("fuel_type")
+class_summary <- summarize_groups("vehicle_class")
+class_summary <- class_summary[order(class_summary$Mean_CO2), ]
+correlations <- cor(cars[numeric_names])
+
+write_result(numeric_summary, "numeric_summary")
+write_result(categorical_summary, "categorical_summary")
+write_result(category_frequencies, "category_frequencies")
+write_result(fuel_summary, "fuel_summary")
+write_result(class_summary, "vehicle_class_summary")
+write_result(data.frame(Variable = row.names(correlations), correlations, check.names = FALSE), "correlations")
+```
+
+```{r eda-figures, include=FALSE}
+figure("emissions_distribution", function() {
+  hist(cars$co2, breaks = 35, col = "#187F89", border = "white",
+       main = "Distribution of vehicle CO2 emissions", xlab = "CO2 emissions (g/km)")
+  abline(v = mean(cars$co2), col = "#D18C26", lwd = 2, lty = 2)
+  legend("topright", sprintf("Mean = %.1f g/km", mean(cars$co2)), col = "#D18C26", lty = 2, bty = "n")
+})
+figure("engine_emissions", function() {
+  plot(cars$engine_size, cars$co2, pch = 16, cex = .5,
+       col = adjustcolor("#187F89", alpha.f = .2), xlab = "Engine size (L)",
+       ylab = "CO2 emissions (g/km)", main = "Engine size is associated with higher emissions")
+})
+figure("consumption_fuel_emissions", function() {
+  plot(cars$combined, cars$co2, pch = 16, cex = .5,
+       col = adjustcolor(fuel_colors[as.character(cars$fuel_type)], alpha.f = .35),
+       xlab = "Combined fuel consumption (L/100 km)", ylab = "CO2 emissions (g/km)",
+       main = "Fuel types follow different consumption-emissions relationships")
+  legend("topleft", names(fuel_colors), col = fuel_colors, pch = 16, bty = "n", cex = .85)
+})
+figure("emissions_by_fuel", function() {
+  boxplot(co2 ~ fuel_type, data = cars, col = unname(fuel_colors[levels(cars$fuel_type)]),
+    xlab = "", ylab = "CO2 emissions (g/km)", main = "Emissions by fuel type", cex.axis = .85)
+  mtext(paste0("n = ", as.vector(table(cars$fuel_type))), side = 1, line = 2.5, at = 1:5, cex = .8)
+})
+figure("emissions_by_class", function() {
+  par(mar = c(4.5, 11.5, 3, 1))
+  boxplot(co2 ~ factor(vehicle_class, levels = class_summary$Group), data = cars,
+    horizontal = TRUE, las = 1, col = "#A8CDD0", cex.axis = .75,
+    xlab = "CO2 emissions (g/km)", ylab = "", main = "Vehicle classes differ, with substantial overlap")
+}, width = 11, height = 7.5)
+figure("numeric_correlations", function() {
+  par(mar = c(7, 7, 3, 2))
+  z <- correlations
+  image(seq_len(ncol(z)), seq_len(nrow(z)), z, zlim = c(-1, 1),
+    col = colorRampPalette(c("#D18C26", "white", "#187F89"))(101), axes = FALSE,
+    xlab = "", ylab = "", main = "Numeric correlations")
+  axis(1, at = seq_len(ncol(z)), labels = colnames(z), las = 2, cex.axis = .85)
+  axis(2, at = seq_len(nrow(z)), labels = row.names(z), las = 1, cex.axis = .85)
+  for (i in seq_len(ncol(z))) for (j in seq_len(nrow(z)))
+    text(i, j, sprintf("%.2f", z[i, j]), cex = .8)
+}, width = 8, height = 7)
+```
+
+**Numerical Summary Statistics Table**
+
+```{r numeric-table}
+tbl(numeric_summary, caption="Numeric summary statistics after standardization and deduplication")
+```
+
+**Categorical Summary Statistics Table**
+
+```{r categorical-table}
+tbl(categorical_summary, caption="Categorical and identifier summaries")
+```
+The tables summarize all seven numeric variables and all five original categorical or identifier variables. Full category frequencies, including every manufacturer and model name, are exported to `results/category_frequencies.csv`.
+
+## CO~2~ distribution
+
+The following histogram illustrates the distribution of CO~2~ emissions across the vehicle configurations included in our dataset.
+
+```{r figure-emissions-distribution, echo=FALSE}
+knitr::include_graphics("figures/emissions_distribution.png")
+```
+Based on our descriptive statistics, the average CO~2~ emissions are 251.16 g/km, with a median of 246 g/km. Emissions range from 96 to 522 g/km, demonstrating considerable variation across vehicle configurations.
+
+The average engine size is 3.16 litres, while the average combined fuel consumption is 11.02 L/100 km. These findings provide a starting point for further exploring how vehicle characteristics and fuel consumption relate to CO~2~ emissions.
+
+It is important to note that these statistics represent the vehicle configurations included in our dataset and do not necessarily reflect the vehicles consumers actually purchase or drive.
+
+## Relationships Between Predictors and CO2 Emissions
+
+**Scatter Plot of Engine Size and CO2 Emissions**
+
+The following scatter plot illustrates the relationship between engine size and CO2 emissions, allowing us to visually assess whether emissions tend to increase as engine size increases.
+```{r figure-engine-emissions, echo=FALSE}
+knitr::include_graphics("figures/engine_emissions.png")
+```
+
+**Scatter Plot of Fuel Consumption and CO2 Emissions by Fuel Type**
+
+The following scatter plot allows us to explore the relationship between combined fuel consumption and CO2 emissions while examining differences across fuel types.
+```{r figure-consumption-fuel-emissions, echo=FALSE}
+knitr::include_graphics("figures/consumption_fuel_emissions.png")
+```
+
+**Correlation Matrix of Numerical Variables**
+
+The following correlation matrix allows us to examine the strength and direction of relationships between numerical variables. It also helps us identify potential multicollinearity among predictors before developing our regression models.
+```{r figure-numeric-correlations, echo=FALSE}
+knitr::include_graphics("figures/numeric_correlations.png")
+```
+
+The correlation between engine size and CO2 emissions is **`r fmt(correlations["engine_size","co2"],3)`**, while the correlation between combined fuel consumption and CO2 emissions is **`r fmt(correlations["combined","co2"],3)`**. 
+
+Our findings indicate that CO~2~ emissions tend to increase as engine size and fuel consumption increase. In contrast, miles per gallon (mpg) has a negative relationship with CO~2~ emissions, as higher mpg indicates greater fuel efficiency.
+
+We also identified a strong correlation of **`r fmt(correlations["city","combined"],3)`** between city and combined fuel consumption. According to Natural Resources Canada (NRCan), combined fuel consumption is calculated using 55% city and 45% highway driving [1].
+
+Including all three fuel consumption variables in the same regression model may result in multicollinearity, making it difficult to assess the individual contribution of each predictor. For this reason, we compare a model that includes all three fuel consumption variables with a model that uses only combined fuel consumption as its fuel consumption measure.
+
+## Comparison of CO2 Emissions Across Vehicle and Fuel Types
+
+We compare CO~2~ emissions across fuel types and vehicle classes to better understand how emissions vary among different vehicle configurations. The following tables summarize the number of observations, mean, median, and standard deviation of CO~2~ emissions for each group.
+
+**CO~2~ Emissions by Fuel Type**
+```{r fuel-table}
+tbl(fuel_summary, caption="CO2 emissions by fuel type, unique standardized records")
+```
+
+## CO2 across fuels
+
+The following box plot allows us to compare the distribution, median, and variability of CO2 emissions across fuel types. Natural gas contains only one observation, limiting our ability to assess its variability.
+
+```{r figure-emissions-by-fuel, echo=FALSE}
+knitr::include_graphics("figures/emissions_by_fuel.png")
+```
+Based on our analysis, E85 has the highest average CO~2~ emissions at 276.05 g/km, followed by premium gasoline at 265.73 g/km. Diesel and regular gasoline have similar average emissions of 235.24 g/km and 235.99 g/km, respectively. Although natural gas has the lowest observed emissions at 213 g/km, it is important to consider that this fuel type has only one observation in our dataset.
+
+**CO~2~ Emissions by Vehicle Class**
+```{r class-table}
+tbl(class_summary, caption="CO2 emissions by vehicle class, ordered by mean")
+```
+
+## CO2 across vehicle classes
+
+The following box plot allows us to compare the distribution and variability of CO2 emissions across vehicle classes and identify differences in emission patterns.
+
+```{r figure-emissions-by-class, echo=FALSE}
+knitr::include_graphics("figures/emissions_by_class.png")
+```
+
+Based on our analysis, the vehicle class with the lowest average CO2 emissions is `r tolower(class_summary$Group[1])`, with an average of `r fmt(class_summary$Mean_CO2[1])` g/km. The vehicle class with the highest average emissions is `r tolower(tail(class_summary$Group,1))`, with an average of `r fmt(tail(class_summary$Mean_CO2,1))` g/km.
+
+It is important to consider that these differences may also be influenced by other factors, such as engine size, fuel consumption, and vehicle characteristics. Therefore, differences in average emissions alone do not establish a cause-and-effect relationship.
+
+
+The dataset contains only one observation for natural gas. Due to the limited data available, we include this observation in our exploratory data analysis but exclude it from our regression models. Our predictive analysis therefore focuses on regular gasoline, premium gasoline, diesel, and E85.
+
+# Model Development and Evaluation Methods
+
+After completing our exploratory data analysis, we begin developing regression models to evaluate how vehicle characteristics and fuel consumption relate to CO~2~ emissions. We compare several models to determine which predictors are most useful in predicting emissions while also considering model accuracy and complexity.
+
+```{r partition}
+# Retain the single natural-gas record in EDA. Its level cannot support validation.
+model_data <- droplevels(cars[cars$fuel_code != "N", ])
+all_groups <- sort(unique(model_data$group_id))
+set.seed(2026)
+train_groups <- sample(all_groups, floor(.80 * length(all_groups)))
+train <- model_data[model_data$group_id %in% train_groups, ]
+test <- model_data[!model_data$group_id %in% train_groups, ]
+stopifnot(length(intersect(unique(train$group_id), unique(test$group_id))) == 0)
+stopifnot(all(levels(model_data$fuel_type) %in% as.character(unique(train$fuel_type))))
+set.seed(2027)
+fold_groups <- sample(sort(unique(train$group_id)))
+fold_map <- setNames(rep(seq_len(5), length.out = length(fold_groups)), fold_groups)
+train$fold <- unname(fold_map[train$group_id])
+write_result(data.frame(Row_ID = model_data$row_id, Group = model_data$group_id,
+  Partition = ifelse(model_data$group_id %in% train_groups, "Training", "Test")), "data_partition")
+write_result(data.frame(Row_ID = train$row_id, Group = train$group_id, Fold = train$fold), "training_folds")
+```
+
+The split assigns 80% of unique make/model groups to training and 20% to testing. Every configuration sharing a standardized make/model identifier stays in the same partition. The result contains **`r nrow(train)` training rows** across `r length(unique(train$group_id))` groups and **`r nrow(test)` test rows** across `r length(unique(test$group_id))` groups. The row ratio differs slightly from 80:20 because group sizes vary.
+
+Five cross-validation folds divide training make/model groups. No make/model group appears in both the fitting and validation portions of a fold. This reduces optimism from near-identical model variants. Related models can still share platforms, so complete independence cannot be established.
+
+RMSE is the square root of mean squared prediction error, MAE is mean absolute error, and test $R^2=1-\sum(y-\hat y)^2/\sum(y-\bar y_{test})^2$. Training $R^2$ measures in-sample fit. A mean-only baseline shows the performance available without vehicle predictors.
+
+The selection rule uses training folds only: identify the smallest mean fold RMSE, then choose the fewest parameters among models within one estimated standard error of that minimum. This familiar parsimony rule avoids giving practical weight to a tiny cross-validation difference. Five folds give an approximate standard error, not a formal probability of superiority. Test results assess the completed choices and do not determine the selected specification.
+
+## Regression Model Development
+```{r fit-models}
+formulas <- list(
+  M0_mean = co2 ~ 1,
+  M1_engine = co2 ~ engine_size,
+  M2_engine_cylinders = co2 ~ engine_size + cylinders,
+  M3_all_consumption = co2 ~ engine_size + cylinders + city + highway + combined,
+  M4_combined = co2 ~ engine_size + cylinders + combined,
+  M5_add_fuel = co2 ~ engine_size + cylinders + combined + fuel_type,
+  M6_fuel_interaction = co2 ~ combined * fuel_type,
+  M7_full_interaction = co2 ~ engine_size + cylinders + combined * fuel_type
+)
+model_descriptions <- c("Training mean", "Engine size", "Engine size + cylinders",
+  "Engine + cylinders + city + highway + combined", "Engine + cylinders + combined",
+  "Engine + cylinders + combined + fuel", "Combined x fuel", "Engine + cylinders + combined x fuel")
+fits <- lapply(formulas, lm, data = train)
+cv_rows <- list()
+cv_predictions <- list()
+for (nm in names(formulas)) {
+  cv_pred <- rep(NA_real_, nrow(train))
+  fold_rmse <- numeric(5)
+  for (f in seq_len(5)) {
+    fit_fold <- lm(formulas[[nm]], data = train[train$fold != f, ])
+    ix <- which(train$fold == f)
+    cv_pred[ix] <- predict(fit_fold, newdata = train[ix, ])
+    fold_rmse[f] <- sqrt(mean((train$co2[ix] - cv_pred[ix])^2))
+  }
+  cv_predictions[[nm]] <- cv_pred
+  cv_rows[[nm]] <- data.frame(Model = nm, CV_RMSE = sqrt(mean((train$co2 - cv_pred)^2)),
+     Mean_fold_RMSE = mean(fold_rmse), SD_fold_RMSE = sd(fold_rmse))
+}
+cv_results <- do.call(rbind, cv_rows); row.names(cv_results) <- NULL
+# One-standard-error rule: prefer the simplest model close to the best mean fold RMSE.
+# Selection uses only training folds, before examining the held-out test errors.
+best_cv_index <- which.min(cv_results$Mean_fold_RMSE)
+selection_threshold <- cv_results$Mean_fold_RMSE[best_cv_index] +
+                       cv_results$SD_fold_RMSE[best_cv_index] / sqrt(5)
+eligible_names <- cv_results$Model[cv_results$Mean_fold_RMSE <= selection_threshold]
+parameter_counts <- sapply(fits[eligible_names], function(fit) length(coef(fit)))
+selected_name <- eligible_names[which.min(parameter_counts)]
+selected_fit <- fits[[selected_name]]
+comparison <- do.call(rbind, lapply(seq_along(fits), function(i) {
+  nm <- names(fits)[i]; fit <- fits[[i]]
+  train_metrics <- metric(train$co2, fitted(fit))
+  test_metrics <- metric(test$co2, predict(fit, newdata = test))
+  data.frame(Model = nm, Predictors = model_descriptions[i],
+    Parameters = length(coef(fit)), Train_R2 = train_metrics["R2"],
+    Adjusted_R2 = summary(fit)$adj.r.squared, Train_RMSE = train_metrics["RMSE"],
+    CV_RMSE = cv_results$CV_RMSE[match(nm, cv_results$Model)],
+    Test_RMSE = test_metrics["RMSE"], Test_MAE = test_metrics["MAE"],
+    Test_R2 = test_metrics["R2"], Selected = nm == selected_name, row.names = NULL)
+}))
+write_result(comparison, "model_comparison")
+write_result(cv_results, "cross_validation")
+slr <- fits$M1_engine
+slr_coefficients <- cluster_table(slr, train$group_id)
+selected_coefficients <- cluster_table(selected_fit, train$group_id)
+write_result(slr_coefficients, "simple_regression_coefficients")
+write_result(selected_coefficients, "selected_model_coefficients")
+vif_redundant <- numeric_vif(fits$M3_all_consumption)
+vif_reduced <- numeric_vif(fits$M4_combined)
+vif_add_fuel <- numeric_vif(fits$M5_add_fuel)
+write_result(vif_redundant, "vif_redundant_model")
+write_result(vif_reduced, "vif_reduced_model")
+write_result(vif_add_fuel, "vif_additive_fuel_model")
+# Center interaction predictors using training means for readable diagnostics.
+train$combined_c <- train$combined - mean(train$combined)
+centered_fit <- lm(co2 ~ combined_c * fuel_type, data = train)
+write_result(numeric_vif(centered_fit), "vif_centered_fuel_interaction")
+write_result(as.data.frame(anova(fits$M5_add_fuel, fits$M7_full_interaction)), "interaction_anova")
+```
+
+## Interpretation of findings
+```{r interpretation-and-audit, include=FALSE}
+# Fuel-specific slopes from the simple interaction model.
+fuel_slope_data <- do.call(rbind, lapply(levels(train$fuel_type), function(f) {
+  z <- train[1:2, ]; z$fuel_type <- factor(f, levels = levels(train$fuel_type))
+  z$combined <- c(10, 11)
+  pred <- predict(fits$M6_fuel_interaction, newdata = z)
+  data.frame(Fuel = f, CO2_per_extra_L100km = unname(diff(pred)))
+}))
+write_result(fuel_slope_data, "fuel_specific_slopes")
+scenario <- data.frame(engine_size = c(2, 2), cylinders = c(4, 4), combined = c(8, 6),
+  fuel_type = factor(c("Regular gasoline", "Regular gasoline"), levels = levels(train$fuel_type)))
+scenario$Predicted_CO2 <- as.numeric(predict(selected_fit, newdata = scenario))
+scenario_reduction <- scenario$Predicted_CO2[1] - scenario$Predicted_CO2[2]
+annual_tonnes <- scenario_reduction * 20000 / 1e6
+write_result(scenario, "illustrative_scenario")
+audit <- data.frame(Item = c("Original rows", "Columns", "Missing cells", "Exact repeats before trimming",
+  "Further repeats after trimming", "Total repeats removed",
+  "Unique rows", "Natural-gas rows kept for EDA only", "Modeling rows", "Training rows", "Test rows",
+  "Training make/model groups", "Test make/model groups", "Shared make/model groups", "Seed"),
+  Value = c(nrow(raw), ncol(raw), sum(is.na(raw)), literal_duplicate_count,
+  duplicate_count - literal_duplicate_count, duplicate_count, nrow(cars),
+  sum(cars$fuel_code == "N"), nrow(model_data), nrow(train), nrow(test),
+  length(unique(train$group_id)), length(unique(test$group_id)),
+  length(intersect(unique(train$group_id), unique(test$group_id))), 2026))
+write_result(audit, "data_audit")
+```
+
+# Simple Linear Regression
+
+**Hypothesis Testing**
+
+We examine whether a statistically significant linear relationship exists between engine size and CO~2~ emissions.
+
+Null hypothesis (H₀): Engine size has no linear association with CO~2~ emissions (β₁ = 0).
+
+Alternative hypothesis (Hₐ): Engine size has a linear association with CO~2~ emissions (β₁ ≠ 0).
+
+We evaluate the hypothesis using a significance level of 0.05.
+
+We begin our regression analysis by developing a simple linear regression model using engine size as the sole predictor of CO2 emissions. This allows us to evaluate the relationship between engine size and emissions and assess the predictive performance of engine size independently.
+
+$$\widehat{CO2}=\hat\beta_0+\hat\beta_1(EngineSize).$$
+
+**Simple Linear Regression Results**
+
+```{r slr-results}
+summary(slr)
+tbl(slr_coefficients, digits=4, caption="Simple regression estimates with make/model-clustered standard errors and 95% intervals")
+```
+## Interpretation of Regression Coefficients
+The fitted training equation is **CO2 = `r fmt(coef(slr)[1],3)` + `r fmt(coef(slr)[2],3)` x engine size**. An additional litre of engine displacement is associated with approximately **`r fmt(coef(slr)[2])` g/km higher rated CO2**, on average. The 95% interval for this slope is `r fmt(slr_coefficients$Lower_95[2])` to `r fmt(slr_coefficients$Upper_95[2])` g/km per litre, using a finite-sample-adjusted cluster covariance and a t reference with training-group count minus one degrees of freedom. The interval excludes zero, supporting rejection of the stated null hypothesis under this approximation.
+
+## Simple Linear Regression Model Performance
+The simple model has training $R^2$ of **`r fmt(summary(slr)$r.squared,4)`**. Its test RMSE is **`r fmt(comparison$Test_RMSE[comparison$Model=="M1_engine"])` g/km**, with test $R^2$ of **`r fmt(comparison$Test_R2[comparison$Model=="M1_engine"],4)`**. Engine size provides a useful initial predictor, but considerable residual variation remains. The intercept corresponds to a zero-litre engine, outside the observed range, and has no useful engineering interpretation. This observational coefficient does not establish the causal effect of redesigning an engine.
+
+# Multiple Linear Regression
+
+We expand our simple linear regression analysis by incorporating additional predictors, including the number of cylinders, fuel consumption, and fuel type. We develop several regression models using different combinations of predictors to evaluate whether additional variables improve predictive accuracy. We also examine overlapping fuel consumption measures and explore interaction terms to determine whether the relationship between fuel consumption and CO~2~ emissions differs across fuel types.
+
+## Model Comparison and Evaluation
+
+After developing our regression models, we compare their performance using R-squared, RMSE, and MAE. These measures help us evaluate how accurately each model predicts CO~2~ emissions and determine which model provides strong predictive performance while remaining efficient and easy to interpret.
+
+**Regression Model Descriptions**
+
+The following table summarizes the predictors included in each regression model to provide context for our model performance comparison.
+
+| Model | Predictors Included |
+|---|---|
+| M0_mean | Baseline model using mean CO2 emissions |
+| M1_engine | Engine size |
+| M2_engine_cylinders | Engine size and number of cylinders |
+| M3_all_consumption | Engine size, cylinders, city, highway, and combined fuel consumption |
+| M4_combined | Engine size, cylinders, and combined fuel consumption |
+| M5_add_fuel | Engine size, cylinders, combined fuel consumption, and fuel type |
+| M6_fuel_interaction | Combined fuel consumption, fuel type, and their interaction |
+| M7_full_interaction | Engine size, cylinders, combined fuel consumption, fuel type, and the interaction between combined fuel consumption and fuel type |
+
+**Regression Model Performance Comparison**
+
+```{r model-comparison}
+tbl(comparison[,c("Model","Parameters","Train_R2","Train_RMSE","CV_RMSE","Test_RMSE","Test_MAE","Test_R2","Selected")], digits=4, caption="Regression model performance across training, grouped cross-validation, and testing (errors in g/km)")
+```
+
+Based on our results, model performance generally improves as we incorporate additional predictors. Models M6 and M7 demonstrate the strongest predictive performance, both with a testing R² of 0.9965. 
+
+Our findings demonstrate that adding more predictors does not always lead to a meaningful improvement in model performance. Based on our cross-validation results, we selected M6 because it provides comparable accuracy while maintaining a simpler model.
+
+
+**Cross-Validation Results**
+
+```{r cv-details}
+tbl(cv_results, digits=4, caption="Cross-validation details used for selection; the rule uses mean fold RMSE")
+```
+
+## Multicollinearity and Variance Inflation Factors (VIF)
+
+We use variance inflation factors (VIF) to identify multicollinearity among our predictors and determine whether overlapping information affects the interpretation of our regression coefficients.
+```{r vif-results}
+tbl(vif_redundant, caption="VIFs for M3, with all three consumption measures")
+tbl(vif_reduced, caption="VIFs for M4, using combined consumption")
+tbl(vif_add_fuel, caption="Column VIFs for M5, including fuel indicators")
+```
+Based on our analysis, the largest VIF decreased from **`r fmt(max(vif_redundant$VIF),1)`** in M3 to **`r fmt(max(vif_reduced$VIF),1)`** in M4 after removing city and highway fuel consumption. This indicates that including all three fuel consumption measures introduces unnecessary multicollinearity without meaningfully improving predictive performance.
+
+In M5, engine size and number of cylinders continue to have elevated VIF values of 9.13 and 8.40, respectively, indicating that these predictors contain overlapping information. In comparison, the fuel type indicators have relatively low VIF values.
+
+Our findings support using a simpler regression model by removing predictors that provide similar information while maintaining predictive accuracy. Although multicollinearity may not affect predictive accuracy, it can make it difficult to interpret the individual regression coefficients. The VIF values for fuel type are calculated separately for each indicator variable rather than for fuel type as a whole.
+
+# Advanced Analysis
+
+To further improve our regression analysis, we explore interaction terms between combined fuel consumption and fuel type. This allows us to determine whether the relationship between fuel consumption and CO~2~ emissions differs depending on the type of fuel used. We also use cross-validation to identify a model that balances predictive accuracy and model complexity.
+
+M7 has the smallest mean fold RMSE, but M6 is within the selection threshold and needs two fewer coefficients. This makes the consumption-by-fuel model the preferred specification. The engine and cylinder models still answer the assignment's required explanatory comparisons.
+
+**Selected Regression Model Results**
+
+```{r selected-results}
+tbl(selected_coefficients, digits=4, caption="Selected model coefficients with make/model-clustered uncertainty")
+tbl(fuel_slope_data, digits=3, caption="Estimated increase in CO2 for one additional L/100 km, by fuel")
+tbl(numeric_vif(centered_fit), digits=3, caption="Interaction-model column VIFs after centering consumption at its training mean")
+```
+
+## Interpretation of Interaction Terms
+
+Each fuel slope measures the expected change in g/km for one additional L/100 km within that fuel category. The regular-gasoline slope is the reference coefficient on combined consumption. Add the relevant interaction coefficient to obtain another fuel's slope. Intercepts at zero consumption are extrapolations and should not be given a physical interpretation. Centering consumption helps separate interactions from intercept contrasts and leaves predictions unchanged.
+
+The strong interaction fit has a physical explanation: burning fuel releases CO2, with the amount depending on fuel composition. NRCan reports approximately 2.3 kg of CO2 per litre of gasoline [2]. Dividing that amount across 100 km gives approximately 23 g/km for every L/100 km, consistent with the fitted gasoline slope. The very high $R^2$ largely captures this close relationship between rated fuel use and rated emissions. It does not establish equivalent accuracy for future on-road emissions or for predictions made before consumption is known.
+
+# Regression Diagnostics and Sensitivity Analysis
+
+## Regression Diagnostics
+
+```{r diagnostics}
+selected_prediction <- predict(selected_fit, newdata = test)
+test_predictions <- data.frame(Row_ID = test$row_id, Make = test$make, Model = test$model,
+  Fuel = test$fuel_type, Actual_CO2 = test$co2, Predicted_CO2 = as.numeric(selected_prediction),
+  Error = test$co2 - as.numeric(selected_prediction))
+write_result(test_predictions, "test_predictions")
+fuel_test_errors <- do.call(rbind, lapply(split(seq_len(nrow(test)), test$fuel_type), function(ix) {
+  out <- metric(test$co2[ix], selected_prediction[ix])
+  data.frame(Fuel = as.character(test$fuel_type[ix[1]]), N = length(ix),
+             RMSE = unname(out["RMSE"]), MAE = unname(out["MAE"]))
+}))
+write_result(fuel_test_errors, "test_errors_by_fuel")
+diagnostic_stats <- data.frame(Row_ID = train$row_id, Group = train$group_id,
+  Fitted = fitted(selected_fit), Residual = residuals(selected_fit),
+  Standardized_residual = rstandard(selected_fit), Leverage = hatvalues(selected_fit),
+  Cooks_distance = cooks.distance(selected_fit))
+influence_cutoff <- 4 / nrow(train)
+write_result(diagnostic_stats, "training_diagnostics")
+# Auxiliary regression is a heteroskedasticity diagnostic, with an approximate chi-square reference.
+aux_fit <- lm(I(residuals(selected_fit)^2) ~ fitted(selected_fit))
+bp_stat <- nrow(train) * summary(aux_fit)$r.squared
+bp_p <- pchisq(bp_stat, df = 1, lower.tail = FALSE)
+```
+
+## Sensitivity Analysis
+
+```{r sensitivity}
+evaluate_sensitivity <- function(label, fitting_data) {
+  fit <- lm(formulas[[selected_name]], data = fitting_data)
+  met <- metric(test$co2, predict(fit, newdata = test))
+  data.frame(Analysis = label, Training_N = nrow(fitting_data), Test_N = nrow(test),
+    RMSE = unname(met["RMSE"]), MAE = unname(met["MAE"]), R2 = unname(met["R2"]))
+}
+# Repeated records receive their original weight, while the same held-out test stays unique.
+counts <- table(paste(raw$make, raw$model, raw$vehicle_class, raw$engine_size, raw$cylinders,
+  raw$transmission, raw$fuel_type, raw$city, raw$highway, raw$combined, raw$mpg, raw$co2, sep = "~"))
+train_keys <- with(train, paste(make, model, vehicle_class, engine_size, cylinders,
+  transmission, fuel_code, city, highway, combined, mpg, co2, sep = "~"))
+repeat_train <- train[rep(seq_len(nrow(train)), as.integer(counts[train_keys])), ]
+keep_iqr <- rep(TRUE, nrow(train))
+for (nm in c("engine_size", "cylinders", "city", "highway", "combined", "co2")) {
+  q <- quantile(train[[nm]], c(.25, .75)); spread <- diff(q)
+  keep_iqr <- keep_iqr & train[[nm]] >= q[1] - 1.5 * spread & train[[nm]] <= q[2] + 1.5 * spread
+}
+keep_cook <- cooks.distance(selected_fit) <= influence_cutoff
+sensitivity <- rbind(
+  evaluate_sensitivity("Primary: unique rows, plausible extremes retained", train),
+  evaluate_sensitivity("Original repeated rows restored in training", repeat_train),
+  evaluate_sensitivity("Training IQR flags removed", train[keep_iqr, ]),
+  evaluate_sensitivity("Training Cook's distance flags removed", train[keep_cook, ])
+)
+write_result(sensitivity, "sensitivity_analysis")
+```
+
+**Model Validation and Sensitivity Analysis Results**
+
+```{r sensitivity-results}
+tbl(fuel_test_errors, caption="Selected-model test errors by fuel")
+tbl(sensitivity, digits=4, caption="Training-data sensitivity checks evaluated on the same untouched test set")
+```
+
+## Interpretation of Diagnostic and Sensitivity Results
+
+The selected model's test RMSE is **`r fmt(comparison$Test_RMSE[comparison$Selected])` g/km**, with MAE of **`r fmt(comparison$Test_MAE[comparison$Selected])` g/km** and test $R^2$ of **`r fmt(comparison$Test_R2[comparison$Selected],4)`**. Relative to the engine-only model, test RMSE decreases by approximately **`r fmt(100*(1-comparison$Test_RMSE[comparison$Selected]/comparison$Test_RMSE[comparison$Model=="M1_engine"]),1)`%**.
+
+Residual plots show uneven dispersion and departures from a normal distribution. The auxiliary squared-residual regression gives a heteroskedasticity statistic of `r fmt(bp_stat)` with an approximate reference p-value below 0.001. Correlated configurations limit that reference test, so the diagnostic plots and clustered coefficient covariance receive greater weight. Conventional `summary(lm)` standard errors and prediction intervals depend on stronger assumptions. This report emphasizes clustered coefficient uncertainty and empirical held-out errors, and does not present a uniform prediction interval as calibrated for every fuel group.
+
+Cook's distance flags `r sum(!keep_cook)` training records using the exploratory threshold $4/n$. These records are potentially influential, not automatically erroneous. The IQR sensitivity removes `r sum(!keep_iqr)` training rows using fences calculated only on training data. Restoring repeated rows and removing flagged training observations changes test RMSE only modestly. No sensitivity model replaces the primary model on the basis of its test score, and the reported test set is never trimmed. The result supports retaining plausible extreme vehicles.
+
+## Regression Model Visualizations
+
+```{r create-figures, include=FALSE}
+figure("model_errors", function() {
+  par(mar = c(4.5, 11, 3, 2))
+  z <- comparison[comparison$Model != "M0_mean", ]
+  b <- barplot(rev(z$CV_RMSE), names.arg = rev(z$Model), horiz = TRUE,
+    col = ifelse(rev(z$Selected), "#D18C26", "#187F89"), las = 1,
+    xlim = c(0, max(z$CV_RMSE) * 1.2), cex.names = .85,
+    main = "Training cross-validation selects the model", xlab = "Grouped cross-validation RMSE (g/km)")
+  text(rev(z$CV_RMSE), b, labels = sprintf("%.2f", rev(z$CV_RMSE)), pos = 4, cex = .85)
+})
+figure("observed_predicted", function() {
+  limits <- range(c(test$co2, selected_prediction))
+  plot(test$co2, selected_prediction, pch = 16, cex = .65,
+    col = adjustcolor("#187F89", .35), xlim = limits, ylim = limits,
+    xlab = "Observed CO2 (g/km)", ylab = "Predicted CO2 (g/km)",
+    main = "Predictions on held-out vehicle models")
+  abline(0, 1, col = "#D18C26", lwd = 2)
+})
+figure("regression_diagnostics", function() {
+  par(mfrow = c(2, 2), mar = c(4.2, 4.2, 3, 1), las = 1)
+  plot(selected_fit, which = c(1, 2, 3, 5), pch = 16, cex = .4,
+       col = adjustcolor("#187F89", .3), id.n = 0)
+}, width = 11, height = 8)
+```
+
+**Cross-Validation Error Comparison**
+
+The selected model is highlighted. Bars show pooled validation RMSE, while the selection rule uses mean fold RMSE.
+
+```{r figure-model-errors, echo=FALSE}
+knitr::include_graphics("figures/model_errors.png")
+```
+
+## Predictions on held-out vehicle models
+
+The diagonal represents perfect prediction. No test make/model group appears in training.
+
+**Scatter Plot of Observed vs. Predicted CO2 Emissions**
+
+```{r figure-observed-predicted, echo=FALSE}
+knitr::include_graphics("figures/observed_predicted.png")
+```
+
+**Selected Regression Model Diagnostic Plots**
+
+Residual, normal Q-Q, scale-location, and leverage plots identify departures from classical regression assumptions.
+
+```{r figure-regression-diagnostics, echo=FALSE}
+knitr::include_graphics("figures/regression_diagnostics.png")
+```
+
+# Insights and Recommendations
+
+```{=latex}
+\begin{tcolorbox}[
+  enhanced,
+  breakable,
+  colback=reportlight,
+  colframe=reportblue,
+  boxrule=0pt,
+  leftrule=3pt,
+  before upper={\setlength{\parskip}{6pt}\setlength{\parindent}{0pt}},
+  arc=0pt
+]
+```
+
+**Summary of Key Findings**
+
+Based on our statistical analysis, we identified several important factors associated with vehicle CO~2~ emissions.
+
+Engine Size: Our simple linear regression analysis demonstrated a positive relationship between engine size and CO~2~ emissions. Vehicles with larger engines generally produce higher rated CO~2~ emissions.
+
+Fuel Consumption: Fuel consumption is a strong predictor of CO~2~ emissions. Vehicles that consume more fuel generally produce higher emissions.
+
+Fuel Type: Our interaction analysis demonstrated that the relationship between fuel consumption and CO~2~ emissions differs across fuel types.
+
+Vehicle Type: Our exploratory data analysis identified differences in average CO~2~ emissions across vehicle classes. However, emissions also vary among vehicles within the same class.
+
+Model Performance: Our multiple regression analysis demonstrated that incorporating additional predictors substantially improved predictive accuracy. Based on our cross-validation results, M6 was selected because it provides comparable predictive performance to M7 while using fewer parameters.
+
+Multicollinearity: Our analysis identified overlapping information among city, highway, and combined fuel consumption. This highlights the importance of carefully selecting predictors when developing regression models.
+
+## Recommendations
+
+**Consumers and fleet managers.** Compare rated consumption and CO~2~ among vehicles that meet the same passenger, cargo, and operating needs. Engine size gives a rough initial screen. The model comparisons show the value of actual consumption and fuel information when those measures are available. Compare alternatives within a vehicle class because class averages conceal substantial variation.
+
+**Vehicle design.** Prioritize reductions in fuel consumption under comparable operating conditions. Engine size and cylinders are useful descriptive features, but their overlapping association with consumption limits claims about their independent effect. The analysis does not quantify the effect of a particular technology redesign.
+
+**Emissions reporting and policy.** Display both fuel consumption and CO~2~ ratings, including units and fuel type. Evaluate procurement choices on verified ratings and service requirements. This dataset supports screening and comparison. It contains no purchase costs, travel-demand responses, or policy interventions, so it cannot estimate a subsidy's effectiveness or cost per tonne avoided.
+
+For an illustrative regular-gasoline comparison, reducing consumption from 8 to 6 L/100 km corresponds to a model-estimated difference of **`r fmt(scenario_reduction)` g/km**. At an assumed 20,000 km per year, that is **`r fmt(annual_tonnes,3)` metric tonnes of rated tailpipe CO~2~ per vehicle per year**. This is a conditional scenario calculation using the fitted relationship. Actual savings depend on driving, vehicle operation, and the validity of the assumed consumption change.
+
+## Limitations and future work
+
+The data are observational vehicle configurations, with no confirmed model-year coverage, sampling design, sales weights, or annual driving distances. Deduplication changes configuration weights and cannot distinguish data errors from identical specifications across years. Related models may share technology even after grouping by make/model.
+
+The file contains no electricity-only fuel category, and the available fields do not identify every hybrid configuration. It supports no reliable estimate for natural gas. Its response concerns rated CO~2~, excluding a full accounting of vehicle manufacturing, fuel production, and other pollutants. A lower fitted E85 slope cannot by itself establish a lower lifecycle environmental impact.
+
+Fuel consumption and CO2 are physically close measures. An application intended to predict emissions before consumption testing would need a model using only specifications available at that earlier stage. External validation should use confirmed newer model years, additional markets, and real driving data. Adding model year, vehicle mass, and technology details would also help explain remaining errors. NRCan describes standardized laboratory procedures and their relationship to on-road operation [3].
+
+## Analytical Challenges and Solutions
+
+Throughout our analysis, we encountered several challenges that required careful statistical decision-making. We removed duplicate records to improve data quality and grouped vehicle configurations by make and model to reduce the risk of data leakage. Due to limited observations, natural gas was included in our exploratory analysis but excluded from regression modeling. We addressed multicollinearity through VIF analysis and predictor selection, while incorporating interaction terms to improve predictive accuracy. We also conducted sensitivity analysis to assess the stability of our findings. These decisions helped strengthen the reliability, transparency, and interpretability of our analysis.
+
+```{=latex}
+\end{tcolorbox}
+```
+
+# Conclusion
+
+```{=latex}
+\begin{tcolorbox}[
+  enhanced,
+  breakable,
+  colback=reportlight,
+  colframe=reportblue,
+  boxrule=0pt,
+  leftrule=3pt,
+  before upper={\setlength{\parskip}{6pt}\setlength{\parindent}{0pt}},
+  arc=0pt
+]
+```
+
+Engine size explains a substantial share of the variation in rated vehicle CO~2~. Fuel consumption and fuel type provide substantially more accurate predictions. A model allowing fuel-specific consumption slopes achieves low held-out error while avoiding an unnecessary engine-and-cylinder extension. Its accuracy reflects a strong physical connection between the predictors and the response. The results support comparing vehicle efficiency and emissions under consistent operating requirements, with external validation needed before broader forecasting or policy claims.
+
+```{=latex}
+\end{tcolorbox}
+```
+
+# References
+
+1. Natural Resources Canada. *2025 Fuel Consumption Guide*, "Understanding the tables." Fuel and transmission codes, measurement units, and combined-consumption definition. [Official guide](https://natural-resources.canada.ca/sites/admin/files/documents/2025-05/2025-FuelConsumptionGuide.pdf).
+2. Natural Resources Canada. *Personal vehicles*, "Your vehicle choice affects the environment." [Official source](https://natural-resources.canada.ca/energy-efficiency/transportation-energy-efficiency/personal-vehicles).
+3. Natural Resources Canada. *Fuel consumption testing*. [Official source](https://natural-resources.canada.ca/energy-efficiency/transportation-energy-efficiency/fuel-consumption-testing).
+4. R Core Team. *Fitting Linear Models*, documentation for `stats::lm`. [R documentation](https://www.stat.ethz.ch/R-manual/R-devel/library/stats/html/lm.html).
+5. Instructor-provided materials: *Car CO2.csv*; *Co2-About Dataset.docx*; *CAR CO2 Project.docx*; *Project Guide.pdf*. Supplied with this assignment.
+
+# AI Usage Disclosure Statement
+
+AI tools were used as a learning aid, to assist with understanding probability concepts and enhance clarity, provide feedback on report organization and presentation, assist with R Markdown and LaTeX formatting, PDF rendering, and presentation design. All calculations, code, interpretations, and submitted work were reviewed, verified, and approved by the group members. The group takes responsibility for the accuracy and originality of this assignment.
+
+# Reproducibility Appendix
+
+```{r audit-table}
+tbl(audit, digits=0, caption="Record counts and validation partition")
+```
+
+```{r save-model-objects, include=FALSE}
+saveRDS(list(raw = raw, cars = cars, train = train, test = test, fits = fits,
+  selected_name = selected_name, comparison = comparison,
+  cv_results = cv_results, sensitivity = sensitivity,
+  slr_coefficients = slr_coefficients, selected_coefficients = selected_coefficients),
+  file = "results/model_objects.rds")
+capture.output(sessionInfo(), file = "results/session_info.txt")
+```
